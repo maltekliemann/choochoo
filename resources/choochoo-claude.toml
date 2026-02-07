@@ -1,0 +1,9 @@
+backend = "claude"
+max_iterations = 200
+assignee = "ralph"
+
+[backends.claude]
+args = [
+  "--dangerously-skip-permissions",
+  "--model", "claude-opus-4-5-20251101",
+]

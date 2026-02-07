@@ -1,209 +1,217 @@
-# Choo Choo Ralph
+# Choo Choo
 
-<p align="center">
-  <img src="choo-choo-ralph.png" alt="Choo Choo Ralph" width="100%">
-</p>
+🚂 Choo Choo - hits you like a freight train!
 
-![License](https://img.shields.io/badge/license-MIT-blue)
-![Claude Code](https://img.shields.io/badge/Claude%20Code-Plugin-purple)
-![Status](https://img.shields.io/badge/status-experimental-orange)
+**[Documentation](docs.md)** | **[Claude Plugin](https://github.com/maltekliemann/choochoo-claude)** | **[Codex Plugin](https://github.com/maltekliemann/choochoo-codex)** | **[Cursor Plugin](https://github.com/maltekliemann/choochoo-cursor)**
 
-<p align="center">
-  <a href="#quick-start">Quick Start</a> •
-  <a href="#what-you-get">What You Get</a> •
-  <a href="#why-beads">Why Beads</a> •
-  <a href="#documentation">Documentation</a>
-</p>
-
-<p align="center"><em>Relentless like a train. Persistent like Ralph Wiggum. Ships code while you sleep.</em></p>
-
-> **🧪 Experimental** — This workflow is actively tested on real projects. Smaller, verified tasks trade higher Claude Code usage for more reliable outcomes. Your mileage may vary—I'd love feedback on what works and what doesn't.
+- [What is Choo Choo?](#what-is-choo-choo)
+- [Design Thesis](#design-thesis)
+- [Safety Warning](#safety-warning)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+  - [Requirements](#requirements)
+  - [Runner Installation](#runner-installation)
+  - [Agentic Coding Tool Plugin](#agentic-coding-tool-plugin)
+  - [Your First Choo Choo Run](#your-first-choo-choo-run)
+  - [Customization](#customization)
+- [Further Reading](#further-reading)
 
 ---
 
-## What is Choo Choo Ralph?
+## What is Choo Choo?
 
-A [Claude Code](https://claude.com/claude-code) plugin that turns your plans into autonomous, verified work—designed for teams, not just side projects.
+Choo Choo is a Ralph Coding toolset forked off of [Choo Choo Ralph by M.J. Meyer](https://github.com/mj-meyer/choo-choo-ralph) and based on the [Ralph Wiggum Technique](https://ghuntley.com/ralph/).
 
-Most Ralph implementations use GitHub Issues (latency), scattered markdown files (messy), or monolithic JSON (doesn't scale). Choo Choo Ralph uses [Beads](https://github.com/steveyegge/beads)—a git-native task tracker where every task has an ID, workflows have real dependencies, and everything syncs through git the way your team already works.
+Choo Choo translates product requirements documents (PRDs) to autonomous work handled by AI coding agents in four steps:
 
-**The thesis**: Simple loop + structured workflows + persistent memory = autonomous coding that actually works.
+- **Plan** - You plan a new feature
+- **Spec** - Agent creates a specification, you review
+- **Pour** - Agent creates actionable tickets and stores them in a DB
+- **Loop** - Agent executes the tickets in a loop
 
----
+```mermaid
+flowchart LR
+    subgraph You
+        Plan["🧠 **Plan**<br/>Write a PRD or<br/>feature plan"]
+    end
 
-## The Workflow
+    subgraph Plugin["Plugin (Spec & Pour)"]
+        Spec["📋 **Spec**<br/>Agent generates spec,<br/>you review"]
+        Pour["🫗 **Pour**<br/>Agent breaks spec<br/>into granular beads"]
+    end
 
-```
-┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
-│   1. Plan   │ ──▶ │  2. Spec    │ ──▶ │  3. Pour    │ ──▶ │  4. Ralph   │ ──▶ │ 5. Harvest  │
-│    (you)    │     │  (you + AI) │     │    (AI)     │     │    (AI)     │     │ (you + AI)  │
-└─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
-```
+    subgraph Runner["Runner (choochoo CLI)"]
+        Ralph["🚂 **Ralph Loop**<br/>Autonomous iteration:<br/>preflight → implement →<br/>verify → commit"]
+    end
 
-1. **Plan** — Write what you want to build (this part is yours)
-2. **Spec** — AI transforms it into structured tasks; you review
-3. **Pour** — Tasks become beads with workflows and dependencies
-4. **Ralph** — The loop runs autonomously until done
-5. **Harvest** — Extract learnings into skills, docs, or CLAUDE.md
-
----
-
-## What You Get
-
-- **Verified, not vibes** — Health checks before implementing, tests after, browser verification when needed
-- **Team-friendly** — Git-native sync, no API latency, works with how your team already collaborates
-- **Traceable** — Bead IDs link commits to tasks, learnings to work. Full history of what happened where.
-- **Structured phases** — Bearings → Implement → Verify → Commit (not just "do the thing")
-- **Bounded context** — Each task carries its own history via [Beads](https://github.com/steveyegge/beads), no context window bloat
-- **Compounding knowledge** — Agents capture learnings as they work; harvest them into skills and docs that make future sessions smarter
-- **Customizable workflows** — Formulas and scripts are yours to modify, not hardcoded decisions
-
----
-
-## Quick Start
-
-<details>
-<summary>⚠️ <strong>Safety Warning</strong> — Read before running</summary>
-
-Ralph runs Claude with `--dangerously-skip-permissions`, which allows it to execute commands without confirmation. This is powerful but risky.
-
-**We strongly recommend:**
-- Run in a **Docker container** or **VM**
-- Use a machine that doesn't have your life's work on it
-- Start with small, low-risk tasks until you trust the setup
-- Review the formulas and scripts before running
-
-By using this project, you accept full responsibility for any consequences.
-
-</details>
-
-**Prerequisites:** [Claude Code](https://claude.com/claude-code), [Beads](https://github.com/steveyegge/beads) (`bd` command), [jq](https://jqlang.github.io/jq/)
-
-```bash
-# Install plugin
-/plugin marketplace add mj-meyer/choo-choo-ralph
-/plugin install choo-choo-ralph@choo-choo-ralph
-
-# Set up project
-/choo-choo-ralph:install
-
-# Generate spec from your plan
-/choo-choo-ralph:spec plans/my-feature.md
-
-# Review the spec, then pour into beads
-/choo-choo-ralph:pour
-
-# Start the loop
-./ralph.sh
+    Plan -->|"PRD"| Spec
+    Spec -->|"reviewed spec"| Pour
+    Spec -->|"refine"| Spec
+    Pour -->|"beads"| Ralph
+    Ralph -->|"working code"| Done["✅ Done"]
 ```
 
-For the complete workflow, see [docs/workflow.md](docs/workflow.md).
+The **Ralph loop** runs autonomously. Each iteration processes one epic:
+
+```mermaid
+flowchart LR
+    subgraph runner_pre ["Runner"]
+        Preflight["Preflight<br/>(state, health)"]
+        Claim["Query & Claim<br/>epic"]
+    end
+
+    subgraph agent ["Agent"]
+        Bearings["Bearings"]
+        Implement["Implementation"]
+        Verify["Self-Verify"]
+        Result["Write<br/>result.json"]
+    end
+
+    subgraph runner_post ["Runner"]
+        AC["Acceptance<br/>Criteria"]
+        Commit["Git Commit<br/>(as Ralph)"]
+        Close["Close<br/>Beads"]
+    end
+
+    Preflight --> Claim
+    Claim --> Bearings
+    Bearings --> Implement
+    Implement --> Verify
+    Verify --> Result
+    Result --> AC
+    AC -->|pass| Commit
+    Commit --> Close
+    Close -->|"next epic"| Preflight
+    AC -->|"fail (retries left)"| Bearings
+    AC -->|"fail (max retries)"| Blocked["🚫 Blocked"]
+```
+
+Choo Choo currently supports the following agentic coding tools:
+
+- Claude Code
+- Codex
+- Cursor
 
 ---
 
-## The Problem
+## Design Thesis
 
-Most autonomous coding setups fall into two traps:
+The original Choo Choo Ralph [051ee8](https://github.com/mj-meyer/choo-choo-ralph/commit/051ee8bc620d3f59fc0e4e1b149ef482eeeff64c) follows the following thesis:
 
-1. **Too simple** — Run Claude in a loop, hope for the best, watch it spiral when something breaks
-2. **Too complex** — Build elaborate orchestration that's harder to debug than the code it writes
+> Most autonomous coding setups fall into two traps:
+>
+> **Too simple** — Run Claude in a loop, hope for the best, watch it spiral when something breaks
+> **Too complex** — Build elaborate orchestration that's harder to debug than the code it writes
+>
+> [...]
+>
+> The thesis: Simple loop + structured workflows + persistent memory = autonomous coding that actually works.
 
-And most Ralph implementations work fine for side projects but break down for teams. GitHub Issues introduce API latency. Scattered markdown files don't scale. Big JSON files or progress trackers get clunky when multiple people are involved.
+We wish to extend this further by adding bells and whistles to the original concept until we're trespassing to **too complex** territory:
 
-Choo Choo Ralph is designed for real teams. The outer loop is dead simple. The workflow inside each task is structured and verified. Every task has an ID that traces through to commits and learnings. And everything syncs through git—no extra infrastructure.
+- **Dedicated runner** - No more installing shell scripts
+- **No harvesting cart** - Memory should be handled using MCP + vector DB (or whatever else is SOTA)
+- **Acceptance criteria** - Throw the task back to the agent on failure
+- **Agentic coding tool abstraction** - Multi-backend support (currently supporting Claude Code, Codex and Cursor)
+
+The tooling now consists of two major building blocks: the Choo Choo CLI `choochoo` and the Choo Choo plugin for your favorite agentic coding tool.
 
 ---
 
-## Why Beads?
+## Safety Warning
 
-Choo Choo Ralph requires [Beads](https://github.com/steveyegge/beads). Here's why it's worth adding to your stack:
-
-**Solves the team problem** — Beads syncs via git, not APIs. No rate limits, no latency, no network errors when agents update tasks. Works with how your team already collaborates.
-
-**Structured workflows, not checklists** — Molecules define multi-step workflows with real dependencies. Agents follow the structure instead of winging it.
-
-**Traceability** — Every bead has an ID. Link commits to tasks, learnings to specific work. When something goes wrong (or right), you know where it came from.
-
-**Bounded context** — Each bead carries its own history. Context stays contained instead of growing unbounded across sessions.
-
-**Clean abstraction** — All the organizational work is behind `bd` commands. No cluttering your codebase with planning files.
+To get good results, you will have to run your agents with maximum permissions. Only use Choo Choo in a properly sandboxed environment, but be aware that this still leaves you vulnerable to leaking sensitive information.
 
 > [!IMPORTANT]
-> Beads is a **hard requirement**. The plugin's pour and formula system depends on Beads' molecule feature to create multi-step workflows.
+> By using this project, you accept full responsibility for any consequences.
+
+In only use Choo Choo in a VM with an outbound firewall. Domains required for tool installation and tests are manually whitelisted.
 
 ---
 
-## Compounding Knowledge
+## Project Structure
 
-Every task teaches your agents something. The question is: do you capture it?
+This repository contains the Choo Choo `runner/` and documentation. The other repositories in the family contain plugins for the supported coding tools:
 
+- Claude Code: https://github.com/maltekliemann/choochoo-claude
+- Codex: https://github.com/maltekliemann/choochoo-codex
+- Cursor: https://github.com/maltekliemann/choochoo-cursor
+
+---
+
+## Getting Started
+
+### Requirements
+
+Choo Choo requires the following tools:
+
+- [Beads](https://github.com/steveyegge/beads), distributed, git-backed graph issue tracker for AI agents. Instructions here: https://github.com/steveyegge/beads/blob/main/docs/INSTALLING.md
+- Python 3.10 and either pip or uv
+- Agentic coding tool
+
+### Runner Installation
+
+To install the Choo Choo runner, execute one of the following:
+
+- (Recommended) `just install` (if you have just and uv)
+- `uv tool install {{runner}}` (if you have uv)
+- `pip install runner/` (if you have pip)
+
+You can now run `choochoo` in terminal.
+
+### Agentic Coding Tool Plugin
+
+You also need the Choo Choo plugin for your agentic coding tool to execute the spec and pour steps. Install the plugin by following the steps in one of the supported ACTs:
+
+- Claude Code: https://github.com/maltekliemann/choochoo-claude
+- Codex: https://github.com/maltekliemann/choochoo-codex
+- Cursor: https://github.com/maltekliemann/choochoo-cursor
+
+### Your First Choo Choo Run
+
+- Go to your project and open your ACT (`claude`, `codex`, open Cursor IDE)
+- Use the `choochoo-install` command/skill to let your agent guide you through the setup
+- Design a PRD `new-feature.md` for a new feature in your project
+- (*) Use the `choochoo-spec new-feature.md` command/skill and let your agent create a specification
+- Your agent will give you the location of the spec
+- Review the spec and make change requests using the XML `<review>` tag
+- Continue to call `choochoo-spec new-feature.md` and review until you are satisfied
+- Use `choochoo-pour` to let your agent create tickets (larger tasks will be broken into multiple tickets)
+- Create a `choochoo.toml` config in your project root (sample configs for all supported ACTs can be found in `resources/`; see [docs.md](docs.md) for a complete specification)
+- Run `choochoo` - you should see something like this:
+
+```bash
+parallels@ubuntu-linux-2404:/media/psf/airlock/choochoo-family/choochoo$ LOGLEVEL=debug choochoo 2> debug.log
+🚂 choo choo!
+[0:00] ⚠️  Created new state file at .choochoo/state.md (commit 3030898a)
+[0:00] 📿 38 task(s) ready:
+  ○ choo-choo-ralph-mol-mol-capd: CliBeadsWriter class skeleton with error handling
+  ○ choo-choo-ralph-mol-mol-8mhs: CliBeadsWriter.update_status via bd CLI
+  ○ choo-choo-ralph-mol-mol-svtn: CliBeadsWriter.claim_epic_if_open with read-then-write pattern
+[...]
+  ○ choo-choo-ralph-mol-mol-z9e2: Update docs.md with  config and worktree lifecycle
+  ○ choo-choo-ralph-mol-mol-fxw3: Update README.md flow diagrams for worktree architecture
+  ○ choo-choo-ralph-mol-mol-im44: Update contributor notes and remove brittle version control note
+────────────────────────────────────────────────── [0:09] Iteration 1 ──────────────────────────────────────────────────
+[0:09] 🛫 ✅ Pre-flight OK
+[0:09] 📿 choo-choo-ralph-mol-mol-capd: CliBeadsWriter class skeleton with error handling (3 steps)
+[0:09] 🤖 Agent started
+[0:16] 🗣️ I'll start by getting my bearings on this task. Let me explore the project structure and understand the existing pattern [...]
+[0:16] 🔧 Read /media/psf/airlock/choochoo-family/choochoo/.choochoo/state.md
+[0:16] 🔧 LS path=/media/psf/airlock/choochoo-family/chooc [...], ignore=[], toolCallId=toolu_bdrk_01BbHfEvCq3QsfL1LoiV8Cx5
+[0:16] 🔧 LS path=/media/psf/airlock/choochoo-family/chooc [...], ignore=[], toolCallId=toolu_bdrk_017YjFk9cFQn9fDdS4puYnFF
+[0:20] 🗣️ Now let me examine the existing `beads_client.py` to understand the current patterns, and also check `subprocess_utils.p [...]
+[...]
 ```
-Iteration 1: Write code → Discover patterns → Capture as comments
-Iteration 2: Write code → Learn from previous → Capture new insights
-Iteration 3: Harvest learnings → Create skills/docs → Future agents are smarter
-Iteration 4: New agent benefits from skills → Works faster → Discovers more
-...repeat...
-```
 
-**The flywheel:**
-1. **Code** — Each task produces working, tested, committed code
-2. **Memory** — Agents capture gaps and learnings as comments on beads
-3. **Harvest** — You extract valuable patterns into skills, CLAUDE.md, docs
-4. **Compound** — Future iterations benefit from accumulated knowledge
-5. **Repeat** — The system gets smarter with every session
+### Customization
 
-Run `/choo-choo-ralph:harvest` after a session to gather learnings and propose documentation artifacts.
-
----
-
-## Customization
-
-When you run `/choo-choo-ralph:install`, you get local copies of everything—shell scripts, formulas, and config. These are yours to modify.
-
-This is intentional. We didn't want a CLI with hardcoded decisions. We wanted best practices as a starting point that you can adapt per-project. One project might need tweaked prompts; another works fine with defaults.
-
-**What you can customize:**
-- **Shell scripts** (`ralph.sh`, `ralph-once.sh`) — Loop behavior, task limits, output formatting
-- **Formulas** (`.beads/formulas/`) — Workflow steps, prompts, verification requirements
-- **Specs** (`.choo-choo-ralph/`) — Your planning and review process
-
-For details, see [docs/customization.md](docs/customization.md).
-
----
-
-## Why "Choo Choo Ralph"?
-
-**Choo Choo** — Like a train with carts. Each cart is a containerized block of work—self-contained, carrying its own context and history. The train keeps moving forward, cart after cart, toward your destination.
-
-**Ralph** — Named after the [Ralph Wiggum technique](https://ghuntley.com/ralph/): run an AI in a loop until it's done. Simple, relentless, surprisingly effective. Ralph makes mistakes, gets confused, but never stops trying.
-
----
-
-## Documentation
-
-- [Complete Workflow Guide](docs/workflow.md) — Step-by-step from planning to harvest
-- [Spec Format Reference](docs/spec-format.md) — XML structure and review process
-- [Commands Reference](docs/commands.md) — All options and arguments
-- [Customization Guide](docs/customization.md) — Adapting Ralph to your project
-- [Formula Reference](docs/formulas.md) — Creating and modifying workflow formulas
-- [Troubleshooting](docs/troubleshooting.md) — Error handling and debugging
+The `choochoo-install` will create `.beads/` and `.choochoo/` folders. You can add new formulas to the `./beads/formulas` for different types of tasks.
 
 ---
 
 ## Further Reading
 
-**Ralph Technique**
-- [ghuntley.com/ralph](https://ghuntley.com/ralph/) — The original Ralph philosophy
-- [Matt Pocock's Ralph Guide](https://www.aihero.dev/tips-for-ai-coding-with-ralph-wiggum) — Practical tips
-
-**Anthropic Research**
-- [Effective Harnesses for Long-Running Agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) — Two-agent pattern, verification
-
-**Tools**
-- [Beads](https://github.com/steveyegge/beads) — Git-backed issue tracker with molecules
-- [dev-browser](https://github.com/SawyerHood/dev-browser) — Browser automation for Claude Code
-- [Claude Code](https://claude.com/claude-code) — Anthropic's CLI for agentic coding
-
-## License
-
-MIT
+- [Ralph Wiggum as a "software engineer"](ghuntley.com/ralph)
+- [11 Tips For AI Coding With Ralph Wiggum](https://www.aihero.dev/tips-for-ai-coding-with-ralph-wiggum)
+- [Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)
