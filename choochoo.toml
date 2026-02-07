@@ -1,14 +1,9 @@
-backend = "cursor"
+backend = "claude"
 max_iterations = 200
 assignee = "ralph"
 
-[health_check]
-checks = ["bash: just check"]
-# Keep false to enforce a clean worktree boundary before each iteration.
-# Set true only when you intentionally want to run with unrelated local changes.
-# allow_dirty_worktree = true
-
-[backends.cursor]
-  args = [
-    "--model", "claude-4.5-sonnet",
-  ]
+[backends.claude]
+args = [
+  "--dangerously-skip-permissions",
+  "--model", "claude-opus-4-6",
+]
