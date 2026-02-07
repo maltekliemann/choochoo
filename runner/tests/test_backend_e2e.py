@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import shutil
 import subprocess
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
+from choochoo.events import ToolResultEvent, ToolUseEvent
 from tests.e2e.harness import (
     BackendE2EHarness,
     EXPECTED_DANGER_TEXT,
@@ -21,6 +24,7 @@ from tests.e2e.harness import (
     read_issue_status,
     run_choochoo_once,
 )
+from tests.e2e.harness import _fake_backend_events
 from tests.test_codex_live_backend import (
     _codex_available,
     _codex_exec_preflight,
@@ -219,3 +223,75 @@ def test_cursor_backend_e2e_writes_exact_danger_file(
 
     proc = run_choochoo_once(harness, backend="cursor", timeout_s=timeout_s)
     _assert_e2e_completed(harness, proc)
+
+
+# ---------------------------------------------------------------------------
+# Regression: fake backend events must produce ToolUseEvents when parsed.
+#
+# These tests parse each backend's fake event stream through the real
+# parser and assert that at least one ToolUseEvent and one ToolResultEvent
+# emerge.  If a backend's wire format changes and the parser doesn't
+# handle it, the test fails — preventing a repeat of the Cursor tool_call
+# bug where tool calls were silently dropped.
+# ---------------------------------------------------------------------------
+
+
+async def _lines_from(*raw: bytes) -> AsyncIterator[bytes]:
+    for item in raw:
+        yield item
+
+
+def _parse_fake_events(backend: str) -> list[object]:
+    """Run fake backend events through the real parser and return all events."""
+    from choochoo.codex_stream_parser import parse_codex_stream
+    from choochoo.stream_parser import parse_stream
+
+    raw_events = _fake_backend_events(backend)  # type: ignore[arg-type]
+    byte_lines = [(line + "\n").encode() for line in raw_events]
+
+    async def _collect() -> list[object]:
+        lines = _lines_from(*byte_lines)
+        if backend == "codex":
+            return [e async for e in parse_codex_stream(lines)]
+        return [e async for e in parse_stream(lines)]
+
+    return asyncio.run(_collect())
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["codex", "claude", "cursor"])
+def test_fake_backend_events_produce_tool_use_events(backend: str) -> None:
+    """Fake backend event stream must parse into at least one ToolUseEvent.
+
+    This is a regression test: it ensures the harness fake events use the
+    real wire format for each backend, and that the parser actually
+    extracts tool calls from it.
+    """
+    events = _parse_fake_events(backend)
+    tool_use_events = [e for e in events if isinstance(e, ToolUseEvent)]
+    assert len(tool_use_events) >= 1, (
+        f"Expected at least 1 ToolUseEvent from {backend} fake events, "
+        f"got {len(tool_use_events)}. All events: {events}"
+    )
+    # The tool name must be a real display name, not the fallback "tool".
+    for ev in tool_use_events:
+        assert ev.name != "tool", (
+            f"{backend} fake event yielded ToolUseEvent with fallback name 'tool'; "
+            f"parser failed to extract the real tool name. Event: {ev}"
+        )
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("backend", ["codex", "claude", "cursor"])
+def test_fake_backend_events_produce_tool_result_events(backend: str) -> None:
+    """Fake backend event stream must parse into at least one ToolResultEvent.
+
+    Ensures tool results (success or error) are correctly extracted from
+    each backend's wire format.
+    """
+    events = _parse_fake_events(backend)
+    tool_result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert len(tool_result_events) >= 1, (
+        f"Expected at least 1 ToolResultEvent from {backend} fake events, "
+        f"got {len(tool_result_events)}. All events: {events}"
+    )

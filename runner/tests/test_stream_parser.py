@@ -446,3 +446,345 @@ class TestDefaultValues:
         assert events[0].success is False
         assert events[0].duration_ms == 0
         assert events[0].total_cost_usd is None
+
+
+# --- Cursor tool_call message parsing (real format) ---
+
+
+class TestCursorToolCallStarted:
+    """Tests for Cursor tool_call messages with subtype=started.
+
+    Cursor nests tool identity inside ``tool_call.<toolName>ToolCall``.
+    """
+
+    async def test_read_tool_call(self) -> None:
+        """readToolCall started yields ToolUseEvent with normalized file_path."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_01",
+                "tool_call": {"readToolCall": {"args": {"path": "/src/main.py"}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert isinstance(events[0], ToolUseEvent)
+        assert events[0].name == "Read"
+        assert events[0].input["file_path"] == "/src/main.py"
+
+    async def test_grep_tool_call(self) -> None:
+        """grepToolCall started yields ToolUseEvent with pattern."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_02",
+                "tool_call": {"grepToolCall": {"args": {"pattern": "class Foo"}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "Grep"
+        assert events[0].input["pattern"] == "class Foo"
+
+    async def test_glob_tool_call(self) -> None:
+        """globToolCall started yields ToolUseEvent with normalized pattern."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_03",
+                "tool_call": {"globToolCall": {"args": {"globPattern": "**/*.py"}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "Glob"
+        assert events[0].input["pattern"] == "**/*.py"
+
+    async def test_edit_tool_call(self) -> None:
+        """editToolCall started yields ToolUseEvent with file_path."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_04",
+                "tool_call": {"editToolCall": {"args": {"path": "/src/utils.py"}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "Edit"
+        assert events[0].input["file_path"] == "/src/utils.py"
+
+    async def test_shell_tool_call(self) -> None:
+        """shellToolCall started yields ToolUseEvent mapped to Bash."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_05",
+                "tool_call": {"shellToolCall": {"args": {"command": "ls -la"}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "Bash"
+        assert events[0].input["command"] == "ls -la"
+
+    async def test_unknown_tool_call_capitalised(self) -> None:
+        """Unknown tool call types get capitalised stem as name."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_06",
+                "tool_call": {"fooBarToolCall": {"args": {"x": 1}}},
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "Foobar"
+
+    async def test_fallback_top_level_name(self) -> None:
+        """Falls back to top-level name field when tool_call dict is missing."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "name": "CustomTool",
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "CustomTool"
+
+    async def test_fallback_no_name_defaults_to_tool(self) -> None:
+        """Falls back to 'tool' when no identity can be extracted."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].name == "tool"
+
+
+class TestCursorToolCallCompleted:
+    """Tests for Cursor tool_call messages with subtype=completed."""
+
+    async def test_completed_success_yields_tool_result(self) -> None:
+        """Completed tool_call with success yields ToolResultEvent."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "toolu_01",
+                "tool_call": {
+                    "readToolCall": {
+                        "args": {"path": "/src/main.py"},
+                        "result": {"success": {"content": "def main(): pass"}},
+                    }
+                },
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert isinstance(events[0], ToolResultEvent)
+        assert events[0].content == "def main(): pass"
+        assert events[0].is_error is False
+
+    async def test_completed_error_yields_error_tool_result(self) -> None:
+        """Completed tool_call with error yields error ToolResultEvent."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "toolu_02",
+                "tool_call": {
+                    "readToolCall": {
+                        "result": {"error": {"errorMessage": "File not found"}},
+                    }
+                },
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert isinstance(events[0], ToolResultEvent)
+        assert events[0].content == "File not found"
+        assert events[0].is_error is True
+
+    async def test_completed_empty_success_yields_no_event(self) -> None:
+        """Completed tool_call with empty success content yields nothing."""
+        msg = _json_line(
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "toolu_03",
+                "tool_call": {
+                    "grepToolCall": {
+                        "result": {"success": {"content": ""}},
+                    }
+                },
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 0
+
+
+# --- Top-level tool_result message parsing ---
+
+
+class TestToolResultMessage:
+    """Tests for parsing top-level tool_result messages."""
+
+    async def test_basic_tool_result(self) -> None:
+        """A top-level tool_result yields a ToolResultEvent."""
+        msg = _json_line(
+            {
+                "type": "tool_result",
+                "content": "file contents here",
+                "is_error": False,
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert isinstance(events[0], ToolResultEvent)
+        assert events[0].content == "file contents here"
+        assert events[0].is_error is False
+
+    async def test_tool_result_error(self) -> None:
+        """A top-level tool_result with is_error=True yields error event."""
+        msg = _json_line(
+            {
+                "type": "tool_result",
+                "content": "command not found",
+                "is_error": True,
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].is_error is True
+
+    async def test_tool_result_with_output_field(self) -> None:
+        """tool_result with 'output' field instead of 'content' is handled."""
+        msg = _json_line(
+            {
+                "type": "tool_result",
+                "output": "result output",
+                "is_error": False,
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 1
+        assert events[0].content == "result output"
+
+    async def test_tool_result_empty_content_yields_no_event(self) -> None:
+        """tool_result with empty content is skipped."""
+        msg = _json_line(
+            {
+                "type": "tool_result",
+                "content": "",
+                "is_error": False,
+            }
+        )
+        events = [e async for e in parse_stream(_lines_from(msg))]
+        assert len(events) == 0
+
+
+# --- Full Cursor-style stream simulation (real format) ---
+
+
+class TestCursorStreamFormat:
+    """Integration tests simulating a real Cursor stream-json conversation."""
+
+    async def test_cursor_conversation_with_tool_calls(self) -> None:
+        """A realistic Cursor stream with text, tool_calls, and result."""
+        lines = [
+            _json_line({"type": "system", "data": "initialized"}),
+            _json_line(
+                {
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": "Let me read the file"}]},
+                }
+            ),
+            _json_line(
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "call_id": "toolu_01",
+                    "tool_call": {"readToolCall": {"args": {"path": "/src/main.py"}}},
+                }
+            ),
+            _json_line(
+                {
+                    "type": "tool_call",
+                    "subtype": "completed",
+                    "call_id": "toolu_01",
+                    "tool_call": {
+                        "readToolCall": {
+                            "args": {"path": "/src/main.py"},
+                            "result": {"success": {"content": "def main(): pass"}},
+                        }
+                    },
+                }
+            ),
+            _json_line(
+                {
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": "Now searching"}]},
+                }
+            ),
+            _json_line(
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "call_id": "toolu_02",
+                    "tool_call": {"grepToolCall": {"args": {"pattern": "class Foo"}}},
+                }
+            ),
+            _json_line(
+                {
+                    "type": "tool_call",
+                    "subtype": "completed",
+                    "call_id": "toolu_02",
+                    "tool_call": {
+                        "grepToolCall": {
+                            "result": {"error": {"errorMessage": "No matches"}},
+                        }
+                    },
+                }
+            ),
+            _json_line(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "duration_ms": 5000,
+                }
+            ),
+        ]
+        events = [e async for e in parse_stream(_lines_from(*lines))]
+        text_events = [e for e in events if isinstance(e, TextEvent)]
+        tool_use_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        tool_result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        result_events = [e for e in events if isinstance(e, ResultEvent)]
+
+        # system message skipped
+        assert len(text_events) == 2
+        assert len(tool_use_events) == 2
+        assert len(tool_result_events) == 2
+        assert len(result_events) == 1
+
+        assert tool_use_events[0].name == "Read"
+        assert tool_use_events[0].input["file_path"] == "/src/main.py"
+        assert tool_use_events[1].name == "Grep"
+        assert tool_use_events[1].input["pattern"] == "class Foo"
+
+        assert tool_result_events[0].content == "def main(): pass"
+        assert tool_result_events[0].is_error is False
+        assert tool_result_events[1].content == "No matches"
+        assert tool_result_events[1].is_error is True
+
+        assert result_events[0].success is True

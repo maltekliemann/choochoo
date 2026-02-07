@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from choochoo.backends.claude import ClaudeBackend
-from choochoo.events import ResultEvent, TextEvent, UsageEvent
+from choochoo.events import ResultEvent, TextEvent, ToolResultEvent, ToolUseEvent, UsageEvent
 
 
 class TestClaudeBackendAvailability:
@@ -339,6 +339,191 @@ class TestEventStreaming:
             events = [e async for e in backend.launch("prompt", "/tmp", [])]
 
         assert events == []
+
+    async def test_tool_use_event_streamed(self) -> None:
+        """A Claude assistant message with tool_use content yields a ToolUseEvent."""
+        backend = ClaudeBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Read",
+                            "input": {"file_path": "/src/main.py", "description": "Read main file"},
+                        }
+                    ],
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.claude.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        tool_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        assert len(tool_events) == 1
+        assert tool_events[0].name == "Read"
+        assert tool_events[0].input == {
+            "file_path": "/src/main.py",
+            "description": "Read main file",
+        }
+        assert tool_events[0].description == "Read main file"
+
+    async def test_tool_use_bash_event_streamed(self) -> None:
+        """A Bash tool_use content item yields a ToolUseEvent with command input."""
+        backend = ClaudeBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "tool_use", "name": "Bash", "input": {"command": "ls -la"}},
+                    ],
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.claude.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        tool_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        assert len(tool_events) == 1
+        assert tool_events[0].name == "Bash"
+        assert tool_events[0].input.get("command") == "ls -la"
+
+    async def test_tool_result_event_streamed(self) -> None:
+        """A user message with tool_result yields a ToolResultEvent."""
+        backend = ClaudeBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "content": "file contents here", "is_error": False},
+                    ],
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.claude.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert len(result_events) == 1
+        assert result_events[0].content == "file contents here"
+        assert result_events[0].is_error is False
+
+    async def test_tool_result_error_event_streamed(self) -> None:
+        """A user message with tool_result error yields an error ToolResultEvent."""
+        backend = ClaudeBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {"type": "tool_result", "content": "command not found", "is_error": True},
+                    ],
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.claude.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert len(result_events) == 1
+        assert result_events[0].is_error is True
+
+    async def test_full_conversation_with_tool_calls(self) -> None:
+        """A realistic Claude stream with text, tool_use, tool_result, and result."""
+        backend = ClaudeBackend()
+        lines = [
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Let me read the file"},
+                            {
+                                "type": "tool_use",
+                                "name": "Read",
+                                "input": {"file_path": "/src/main.py"},
+                            },
+                        ],
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "content": "def main(): pass",
+                                "is_error": False,
+                            },
+                        ],
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Now I'll search"},
+                            {"type": "tool_use", "name": "Grep", "input": {"pattern": "class Foo"}},
+                        ],
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "result",
+                    "success": True,
+                    "duration_ms": 5000,
+                    "total_cost_usd": 0.05,
+                }
+            ),
+        ]
+        proc = _make_process_with_ndjson(lines)
+
+        with patch(
+            "choochoo.backends.claude.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        text_events = [e for e in events if isinstance(e, TextEvent)]
+        tool_use_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        tool_result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        result_events = [e for e in events if isinstance(e, ResultEvent)]
+
+        assert len(text_events) == 2
+        assert len(tool_use_events) == 2
+        assert len(tool_result_events) == 1
+        assert len(result_events) == 1
+        assert tool_use_events[0].name == "Read"
+        assert tool_use_events[1].name == "Grep"
+        assert result_events[0].success is True
 
 
 class TestErrorHandling:

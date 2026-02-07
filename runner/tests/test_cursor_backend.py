@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from choochoo.backends.cursor import CursorBackend
-from choochoo.events import ResultEvent, TextEvent, UsageEvent
+from choochoo.events import ResultEvent, TextEvent, ToolResultEvent, ToolUseEvent, UsageEvent
 
 
 class TestCursorBackendAvailability:
@@ -308,6 +308,150 @@ class TestEventStreaming:
             events = [e async for e in backend.launch("prompt", "/tmp", [])]
 
         assert events == []
+
+    async def test_tool_call_started_yields_tool_use_event(self) -> None:
+        """A Cursor readToolCall started message yields a ToolUseEvent."""
+        backend = CursorBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "tool_call",
+                "subtype": "started",
+                "call_id": "toolu_01",
+                "tool_call": {"readToolCall": {"args": {"path": "/src/main.py"}}},
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.cursor.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        tool_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        assert len(tool_events) == 1
+        assert tool_events[0].name == "Read"
+        assert tool_events[0].input["file_path"] == "/src/main.py"
+
+    async def test_tool_call_completed_success_yields_tool_result(self) -> None:
+        """A Cursor tool_call completed with success yields ToolResultEvent."""
+        backend = CursorBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "toolu_01",
+                "tool_call": {
+                    "readToolCall": {
+                        "result": {"success": {"content": "file contents here"}},
+                    }
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.cursor.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert len(result_events) == 1
+        assert result_events[0].content == "file contents here"
+        assert result_events[0].is_error is False
+
+    async def test_tool_call_completed_error_yields_error_result(self) -> None:
+        """A Cursor tool_call completed with error yields error ToolResultEvent."""
+        backend = CursorBackend()
+        ndjson_line = json.dumps(
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "toolu_02",
+                "tool_call": {
+                    "readToolCall": {
+                        "result": {"error": {"errorMessage": "File not found"}},
+                    }
+                },
+            }
+        )
+        proc = _make_process_with_ndjson([ndjson_line])
+
+        with patch(
+            "choochoo.backends.cursor.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert len(result_events) == 1
+        assert result_events[0].content == "File not found"
+        assert result_events[0].is_error is True
+
+    async def test_realistic_cursor_stream_with_tool_calls(self) -> None:
+        """A realistic Cursor stream with text, started/completed tool_calls."""
+        backend = CursorBackend()
+        lines = [
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": "Let me read the file"}]},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "call_id": "toolu_01",
+                    "tool_call": {"readToolCall": {"args": {"path": "/src/main.py"}}},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "subtype": "completed",
+                    "call_id": "toolu_01",
+                    "tool_call": {
+                        "readToolCall": {
+                            "result": {"success": {"content": "def main(): pass"}},
+                        }
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {"content": [{"type": "text", "text": "Now searching"}]},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "call_id": "toolu_02",
+                    "tool_call": {"grepToolCall": {"args": {"pattern": "class Foo"}}},
+                }
+            ),
+        ]
+        proc = _make_process_with_ndjson(lines)
+
+        with patch(
+            "choochoo.backends.cursor.asyncio.create_subprocess_exec",
+            side_effect=_fake_exec_returning(proc),
+        ):
+            events = [e async for e in backend.launch("prompt", "/tmp", [])]
+
+        text_events = [e for e in events if isinstance(e, TextEvent)]
+        tool_use_events = [e for e in events if isinstance(e, ToolUseEvent)]
+        tool_result_events = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert len(text_events) == 2
+        assert len(tool_use_events) == 2
+        assert len(tool_result_events) == 1
+        assert tool_use_events[0].name == "Read"
+        assert tool_use_events[0].input["file_path"] == "/src/main.py"
+        assert tool_use_events[1].name == "Grep"
+        assert tool_use_events[1].input["pattern"] == "class Foo"
 
 
 class TestNormalCompletionWithoutTimeout:

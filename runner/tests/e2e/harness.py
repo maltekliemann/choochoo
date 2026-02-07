@@ -410,6 +410,21 @@ def _fake_backend_events(backend: Literal["codex", "claude", "cursor"]) -> list[
                 }
             ),
             json.dumps(
+                {
+                    "type": "tool.call",
+                    "id": "toolu_fake_01",
+                    "tool_name": "read_file",
+                    "arguments": {"path": f"/fake/{DANGER_FILE_NAME}"},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool.result",
+                    "tool_name": "read_file",
+                    "output": "fake file contents",
+                }
+            ),
+            json.dumps(
                 {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}
             ),
         ]
@@ -428,6 +443,33 @@ def _fake_backend_events(backend: Literal["codex", "claude", "cursor"]) -> list[
             ),
             json.dumps(
                 {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "call_id": "toolu_fake_01",
+                    "tool_call": {
+                        "readToolCall": {
+                            "args": {"path": f"/fake/{DANGER_FILE_NAME}"},
+                        },
+                    },
+                    "session_id": "fake-session",
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "subtype": "completed",
+                    "call_id": "toolu_fake_01",
+                    "tool_call": {
+                        "readToolCall": {
+                            "args": {"path": f"/fake/{DANGER_FILE_NAME}"},
+                            "result": {"success": {"content": "fake file contents"}},
+                        },
+                    },
+                    "session_id": "fake-session",
+                }
+            ),
+            json.dumps(
+                {
                     "type": "result",
                     "subtype": "success",
                     "duration_ms": 1,
@@ -438,13 +480,35 @@ def _fake_backend_events(backend: Literal["codex", "claude", "cursor"]) -> list[
             ),
         ]
 
+    # claude
     return [
         json.dumps(
             {
                 "type": "assistant",
                 "message": {
-                    "content": [{"type": "text", "text": f"fake-{backend}-ok"}],
+                    "content": [
+                        {"type": "text", "text": f"fake-{backend}-ok"},
+                        {
+                            "type": "tool_use",
+                            "name": "Read",
+                            "input": {"file_path": f"/fake/{DANGER_FILE_NAME}"},
+                        },
+                    ],
                     "usage": {"input_tokens": 1, "output_tokens": 1},
+                },
+            }
+        ),
+        json.dumps(
+            {
+                "type": "user",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "content": "fake file contents",
+                            "is_error": False,
+                        },
+                    ],
                 },
             }
         ),

@@ -76,6 +76,14 @@ def _parse_message(msg_type: str, data: dict[str, Any]) -> list[Event]:
         events = _parse_result(data)
         logger.debug("Parsed %s message (%d events)", msg_type, len(events))
         return events
+    if msg_type == "tool_call":
+        events = _parse_tool_call(data)
+        logger.debug("Parsed %s message (%d events)", msg_type, len(events))
+        return events
+    if msg_type == "tool_result":
+        events = _parse_tool_result_msg(data)
+        logger.debug("Parsed %s message (%d events)", msg_type, len(events))
+        return events
 
     logger.debug("Skipping unknown message type: %s", msg_type)
     return []
@@ -140,6 +148,176 @@ def _parse_user(data: dict[str, Any]) -> list[Event]:
             )
 
     return events
+
+
+def _parse_tool_call(data: dict[str, Any]) -> list[Event]:
+    """Parse a top-level ``tool_call`` message into events.
+
+    Cursor emits tool calls as standalone NDJSON messages with
+    ``"type": "tool_call"``.  The tool identity and arguments live
+    inside a nested ``tool_call`` dict whose single key encodes the
+    tool type (e.g. ``readToolCall``, ``grepToolCall``,
+    ``shellToolCall``).
+
+    ``subtype`` distinguishes lifecycle stages:
+
+    * ``"started"`` — the tool was invoked → :class:`ToolUseEvent`
+    * ``"completed"`` — the tool returned a result → :class:`ToolResultEvent`
+    """
+    subtype = data.get("subtype", "")
+    name, payload = _cursor_tool_identity(data)
+
+    if subtype == "completed":
+        return _cursor_tool_result(payload)
+
+    # "started" or anything else → ToolUseEvent
+    args = payload.get("args", {}) if isinstance(payload, dict) else {}
+    if not isinstance(args, dict):
+        args = {}
+    inp = _normalize_cursor_args(name, args)
+    description = _str_field(args, "description")
+    return [ToolUseEvent(name=name, input=inp, description=description)]
+
+
+def _parse_tool_result_msg(data: dict[str, Any]) -> list[Event]:
+    """Parse a top-level ``tool_result`` message into a :class:`ToolResultEvent`.
+
+    Cursor may emit tool results as standalone NDJSON messages with
+    ``"type": "tool_result"`` in addition to (or instead of) nesting
+    them inside a ``user`` message.
+    """
+    raw_content = data.get("content") or data.get("output") or data.get("message") or ""
+    if isinstance(raw_content, list):
+        raw_content = "\n".join(
+            block.get("text", "") for block in raw_content if isinstance(block, dict)
+        )
+    content = raw_content if isinstance(raw_content, str) else str(raw_content)
+    is_error = data.get("is_error", False)
+    if not content:
+        return []
+    return [ToolResultEvent(content=content, is_error=bool(is_error))]
+
+
+# -- Cursor tool_call helpers ------------------------------------------------
+
+# Map the lowercase stem (``readToolCall`` → ``read``) to the
+# formatter-friendly display name used by the output formatters.
+_CURSOR_TOOL_NAMES: dict[str, str] = {
+    "read": "Read",
+    "grep": "Grep",
+    "glob": "Glob",
+    "edit": "Edit",
+    "strreplace": "Edit",
+    "write": "Write",
+    "bash": "Bash",
+    "shell": "Bash",
+    "list": "LS",
+    "ls": "LS",
+    "search": "Grep",
+    "semanticsearch": "SemanticSearch",
+    "task": "Task",
+    "webfetch": "WebFetch",
+    "websearch": "WebSearch",
+    "delete": "Delete",
+    "todowrite": "TodoWrite",
+    "editnotebook": "EditNotebook",
+    "readlints": "ReadLints",
+    "switchmode": "SwitchMode",
+    "askquestion": "AskQuestion",
+    "generateimage": "GenerateImage",
+}
+
+
+def _cursor_tool_identity(data: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Extract the tool name and inner payload from a Cursor ``tool_call``.
+
+    The ``tool_call`` value is a dict with a single key like
+    ``readToolCall`` whose value carries ``args`` and (on completion)
+    ``result``.
+
+    Returns ``(display_name, inner_payload)``.
+    """
+    tc = data.get("tool_call")
+    if isinstance(tc, dict):
+        for key, value in tc.items():
+            if isinstance(value, dict):
+                stem = _strip_tool_call_suffix(key)
+                name = _CURSOR_TOOL_NAMES.get(stem.lower(), stem.capitalize() or "tool")
+                return name, value
+    # Fallback: try top-level name / tool_name fields.
+    name = _str_field(data, "name", "tool_name") or "tool"
+    return name, {}
+
+
+def _strip_tool_call_suffix(key: str) -> str:
+    """``readToolCall`` → ``read``, ``grepToolCall`` → ``grep``."""
+    for suffix in ("ToolCall", "Toolcall", "toolCall", "toolcall", "_tool_call"):
+        if key.endswith(suffix):
+            return key[: -len(suffix)]
+    return key
+
+
+def _normalize_cursor_args(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Normalise Cursor tool args so the output formatter picks up details.
+
+    The formatter inspects well-known keys (``command``, ``file_path``,
+    ``pattern``, …) to build a one-line summary.  Cursor uses slightly
+    different field names, so we map them here.
+    """
+    out = dict(args)
+
+    if name in {"Read", "Edit", "Write", "Delete"}:
+        path = out.pop("path", None) or out.pop("filePath", None)
+        if path and "file_path" not in out:
+            out["file_path"] = path
+
+    elif name == "Glob":
+        gp = out.pop("globPattern", None) or out.pop("glob_pattern", None)
+        if gp and "pattern" not in out:
+            out["pattern"] = gp
+
+    elif name == "Bash":
+        cmd = out.pop("cmd", None) or out.pop("script", None)
+        if cmd and "command" not in out:
+            out["command"] = cmd
+
+    elif name == "Task":
+        st = out.pop("subagentType", None) or out.pop("subagent_type", None)
+        if st:
+            out["subagent_type"] = st
+
+    return out
+
+
+def _cursor_tool_result(payload: dict[str, Any]) -> list[Event]:
+    """Build a :class:`ToolResultEvent` from a completed Cursor tool payload."""
+    result = payload.get("result", {}) if isinstance(payload, dict) else {}
+    if not isinstance(result, dict):
+        return []
+
+    error = result.get("error")
+    if isinstance(error, dict):
+        msg = error.get("errorMessage") or error.get("message") or json.dumps(error, default=str)
+        return [ToolResultEvent(content=msg, is_error=True)]
+
+    success = result.get("success")
+    if isinstance(success, dict):
+        content = success.get("content", "")
+        if isinstance(content, str) and content:
+            return [ToolResultEvent(content=content, is_error=False)]
+        # Non-empty success dict without text content — skip silently.
+        return []
+
+    return []
+
+
+def _str_field(data: dict[str, Any], *keys: str) -> str | None:
+    """Return the first non-empty string value for one of *keys*."""
+    for key in keys:
+        raw = data.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return None
 
 
 def _parse_result(data: dict[str, Any]) -> list[Event]:
