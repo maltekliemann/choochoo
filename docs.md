@@ -540,7 +540,7 @@ for readable output without losing debug logs.
 
 - Run Ubuntu 24.04 VM with a shared folder between host and guest using Parallels Desktop
 - Use `resources/firewall.sh` to block unexpected egress
-- Keep MacBook open and use `caffeinate` to avoid sleep (if you want to use [Amphetamine](https://apps.apple.com/de/app/amphetamine/id937984704?l=en-GB&mt=12Amphetamine) which isn't open source)
+- Keep MacBook open and use `caffeinate` to avoid sleep (if you want to use clamshell mode, use [coke](https://github.com/maltekliemann/coke) instead)
 - Use MCP server for memory
 
 ### Thoughts
