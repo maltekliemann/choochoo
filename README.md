@@ -146,6 +146,7 @@ This repository contains the Choo Choo `runner/` and documentation. The other re
 Choo Choo requires the following tools:
 
 - [Beads](https://github.com/steveyegge/beads), distributed, git-backed graph issue tracker for AI agents. Instructions here: https://github.com/steveyegge/beads/blob/main/docs/INSTALLING.md
+- [jq](https://github.com/jqlang/jq)
 - Python 3.10 and either pip or uv
 - Agentic coding tool
 
