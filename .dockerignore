@@ -1,0 +1,14 @@
+.git
+.beads
+.choochoo
+.venv
+__pycache__
+*.pyc
+*.egg-info
+dist
+build
+extern
+.mypy_cache
+.pytest_cache
+.ruff_cache
+rich.out

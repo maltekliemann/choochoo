@@ -1,0 +1,16 @@
+[20:50:12] DEBUG    Diagnostic logging: level=DEBUG                                    logging.py:116
+           DEBUG    Config: backend=claude, recover=False, timeout=None, max_retries=3    main.py:196
+           DEBUG    Log directory: /Users/malte/Library/Logs/choochoo                     main.py:203
+           DEBUG    Using selector: KqueueSelector                              selector_events.py:64
+           DEBUG    Installing signal handlers (backend=claude)                           main.py:303
+           DEBUG    Signal handlers installed (asyncio, SIGUSR1 → handoff)       work_molecule.py:526
+           DEBUG    Creating adapters                                                     main.py:310
+           DEBUG    Backend created: ClaudeBackend                                        main.py:317
+           DEBUG    TTY detected — using RichOutputFormatter (quiet=False)                main.py:282
+           DEBUG    Selecting compound (recover=False, mol_id=None)                       main.py:324
+           DEBUG    select_compound recover=False mol_id=None                     run_compound.py:294
+           DEBUG    git: git rev-parse --abbrev-ref HEAD                                 client.py:53
+           DEBUG    Current branch: v02                                            run_compound.py:68
+           DEBUG    Querying ready_unassigned()                                   run_compound.py:107
+           DEBUG    bd: bd ready --unassigned --type epic --actor ralph-choochoo --json client.py:101
+           DEBUG    Found 0 candidate(s)                                          run_compound.py:109

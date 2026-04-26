@@ -1,8 +1,0 @@
-backend = "cursor"
-max_iterations = 200
-assignee = "ralph"
-
-[backends.cursor]
-  args = [
-    "--model", "claude-4.5-sonnet",
-  ]

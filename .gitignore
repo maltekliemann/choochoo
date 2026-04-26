@@ -1,3 +1,31 @@
-# Local files (not committed)
-.local/
-.beads/
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# mypy
+.mypy_cache/
+
+# Environments
+*.env
+
+# Dolt database files (added by bd init)
+.dolt/
+*.db
+# choochoo worktrees (bd worktree create puts entries here)
+.choochoo/worktrees/
